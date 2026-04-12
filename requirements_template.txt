@@ -1,0 +1,33 @@
+# Python 核心依赖
+torch>=1.9.0
+torchvision>=0.10.0
+numpy>=1.19.0
+Pillow>=8.0.0
+opencv-python>=4.5.0
+
+# 科学计算
+scipy>=1.5.0
+scikit-learn>=0.24.0
+
+# 可视化
+matplotlib>=3.3.0
+seaborn>=0.11.0
+
+# 图像处理
+imgaug>=0.4.0
+albumentations>=1.0.0
+
+# 工具库
+tqdm>=4.60.0
+tabulate>=0.8.9
+pyyaml>=5.4.0
+
+# 模型分析（可选）
+thop>=0.1.1
+
+# Jupyter（可选，用于可视化分析）
+jupyter>=1.0.0
+ipython>=7.20.0
+
+# 其他
+packaging>=20.0
