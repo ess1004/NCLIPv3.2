@@ -4,7 +4,6 @@ import time
 import random
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 import CLIP_surgery as NCLIP
@@ -24,135 +23,6 @@ def setup_seed(seed: int = 111):
     random.seed(seed)
     torch.backends.cudnn.deterministic = False
     torch.backends.cudnn.benchmark = True
-
-
-class NCLIPWrapper(nn.Module):
-    def __init__(self, model, adapter, fusion, discriminator, text_features, text_ori_features, args):
-        super().__init__()
-        self.model = model
-        self.adapter = adapter
-        self.fusion = fusion
-        self.discriminator = discriminator
-        self.text_features = text_features
-        self.text_ori_features = text_ori_features
-        self.args = args
-
-    def forward(self, image):
-        image_features, patch_features = self.model.encode_image(
-            image, features_list=self.args.features_list, VVatten_layers=self.args.VVatten_layers
-        )
-        
-        image_features = self.adapter(image_features, is_training=False)
-        image_features = image_features / image_features.norm(dim=-1, keepdim=True)
-        
-        if self.args.discriminator_name is not None:
-            pf = self.fusion(patch_features)
-            pf = pf / pf.norm(dim=-1, keepdim=True)
-            
-            if self.args.discriminator_name != "ori":
-                (image_anomaly_scores, patch_anomaly_scores,
-                 similarity_map, anomaly_map) = self.discriminator(
-                    patch_features=pf,
-                    text_features=self.text_features,
-                    text_ori_features=self.text_ori_features,
-                    image_size=self.args.image_size
-                )
-                return image_anomaly_scores, anomaly_map
-            else:
-                return image_features, None
-        else:
-            return image_features, None
-
-
-def compute_complexity(model, adapter, fusion, discriminator, text_bundle, args, device, input_size=(1, 3, 336, 336)):
-    try:
-        from thop import profile, clever_format
-    except ImportError:
-        print("Warning: thop not installed. Install with: pip install thop")
-        return None, None
-    
-    text_features, _, text_ori_features = text_bundle
-    
-    wrapper = NCLIPWrapper(model, adapter, fusion, discriminator, text_features, text_ori_features, args)
-    wrapper.eval()
-    
-    input_tensor = torch.randn(input_size).to(device)
-    
-    try:
-        with torch.no_grad():
-            flops, params = profile(wrapper, inputs=(input_tensor,), verbose=False)
-        
-        flops_formatted, params_formatted = clever_format([flops, params], "%.3f")
-        
-        return flops_formatted, params_formatted
-    except Exception as e:
-        print(f"\nWarning: Failed to compute FLOPs using thop: {e}")
-        print("This is a known issue with custom Attention modules in CLIP.")
-        print("Falling back to parameter counting only...")
-        return None, None
-
-
-def estimate_flops_manual(model, adapter, fusion, discriminator, args):
-    def count_conv2d_flops(layer, input_size):
-        batch_size, input_channels, input_h, input_w = input_size
-        output_channels = layer.out_channels
-        kernel_h, kernel_w = layer.kernel_size
-        stride_h, stride_w = layer.stride
-        padding_h, padding_w = layer.padding
-        
-        output_h = (input_h + 2 * padding_h - kernel_h) // stride_h + 1
-        output_w = (input_w + 2 * padding_w - kernel_w) // stride_w + 1
-        
-        flops = batch_size * output_channels * output_h * output_w * (kernel_h * kernel_w * input_channels)
-        return flops, (batch_size, output_channels, output_h, output_w)
-    
-    def count_linear_flops(layer, input_features):
-        return input_features * layer.out_features
-    
-    total_flops = 0
-    
-    # Estimate CLIP backbone FLOPs (approximate)
-    # ViT-L/14@336 has approximately 190G FLOPs for 336x336 input
-    clip_flops = 190e9 if args.image_size == 336 else 190e9 * (args.image_size / 336) ** 2
-    total_flops += clip_flops
-    
-    # Adapter FLOPs (2 linear layers)
-    if hasattr(adapter, 'fc1'):
-        adapter_flops = count_linear_flops(adapter.fc1, model.visual.output_dim)
-        adapter_flops += count_linear_flops(adapter.fc2, adapter.hidden_dim)
-        total_flops += adapter_flops
-    
-    # MultiFusion FLOPs (approximate)
-    if fusion is not None:
-        fusion_params = sum(p.numel() for p in fusion.parameters())
-        fusion_flops = fusion_params * 2
-        total_flops += fusion_flops
-    
-    # Discriminator FLOPs (approximate)
-    if discriminator is not None:
-        disc_params = sum(p.numel() for p in discriminator.parameters())
-        disc_flops = disc_params * 2
-        total_flops += disc_flops
-    
-    return total_flops
-
-
-def compute_component_params(model, adapter, fusion, discriminator, prompt_learner_PAD):
-    def count_parameters(module):
-        return sum(p.numel() for p in module.parameters())
-    
-    components = {
-        'CLIP Model': count_parameters(model),
-        'Adapter': count_parameters(adapter),
-        'MultiFusion': count_parameters(fusion),
-        'Discriminator': count_parameters(discriminator) if discriminator is not None else 0,
-        'Prompt Learner': count_parameters(prompt_learner_PAD),
-    }
-    
-    total = sum(components.values())
-    components['Total'] = total
-    
-    return components
 
 
 def process_text_features(prompt_learner_PAD, model):
@@ -387,6 +257,99 @@ def measure_forward(run_once_gpu, warm_imgs, meas_imgs, args):
     return float(np.min(timings)), float(np.mean(timings))
 
 
+# ==============================================================
+# 新增: FLOPs 计算核心模块 (使用 fvcore, 完美兼容未注册模块)
+# ==============================================================
+def measure_flops_and_params(model, adapter, fusion, discriminator, text_bundle, args, device):
+    """计算完整的 FLOPs 和参数量"""
+    try:
+        from fvcore.nn import FlopCountAnalysis, flop_count_table
+    except ImportError:
+        print("\n[Warning] 无法计算 FLOPs。请先安装 fvcore 库: pip install fvcore")
+        return
+
+    # 包装前向逻辑，确保图能被底层 Trace
+    class InferenceWrapper(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = model
+            self.adapter = adapter
+            self.fusion = fusion
+            self.discriminator = discriminator
+            # 剥离梯度，防止 JIT tracer 报错
+            self.text_features = text_bundle[0].detach()
+            self.text_ori_features = text_bundle[2].detach()
+            
+        def forward(self, image):
+            image_features, patch_features = self.model.encode_image(
+                image, features_list=args.features_list, VVatten_layers=args.VVatten_layers
+            )
+            image_features = self.adapter(image_features, is_training=False)
+            image_features = image_features / image_features.norm(dim=-1, keepdim=True)
+
+            if args.discriminator_name is not None:
+                pf = self.fusion(patch_features)
+                pf = pf / pf.norm(dim=-1, keepdim=True)
+                if args.discriminator_name != "ori":
+                    disc_out = self.discriminator(
+                        patch_features=pf, text_features=self.text_features,
+                        text_ori_features=self.text_ori_features, image_size=args.image_size
+                    )
+                else:
+                    disc_out = self.discriminator(
+                        patch_features=pf, text_features=self.text_features,
+                        image_features=image_features, image_size=args.image_size
+                    )
+                # ---> 关键修改：强制返回 discriminator 的输出，阻止 JIT 优化掉这条计算分支 <---
+                return image_features, disc_out
+            
+            return image_features
+
+    wrapper = InferenceWrapper().to(device)
+    wrapper.eval()
+    
+    # 构造伪造输入数据
+    dummy_input = torch.randn(1, 3, args.image_size, args.image_size).to(device)
+    
+    print("\n" + "="*50)
+    print("开始测算 FLOPs 和参数量 (强制追踪全部分支) ...")
+    
+    import logging
+    logger = logging.getLogger("fvcore")
+    logger.setLevel(logging.CRITICAL)
+
+    with torch.no_grad():
+        flops_analyzer = FlopCountAnalysis(wrapper, dummy_input)
+        
+        # 解决动态注册模块引发的 KeyError
+        class SafeDict(dict):
+            def __missing__(self, key):
+                return f"Dynamic_Unregistered_Module_{id(key)}"
+                
+        flops_analyzer._aliases = SafeDict(flops_analyzer._aliases)
+        
+        macs = flops_analyzer.total()
+        
+        # 打印详细的层级算力账单
+        print("\n=== FLOPs 详细分布表 ===")
+        print(flop_count_table(flops_analyzer, max_depth=3))
+        print("=======================\n")
+        
+    params = sum(p.numel() for p in wrapper.parameters() if p.requires_grad or True)
+    flops = macs * 2.0
+    
+    def format_num(num):
+        if num >= 1e12: return f"{num / 1e12:.3f} T"
+        if num >= 1e9:  return f"{num / 1e9:.3f} G"
+        if num >= 1e6:  return f"{num / 1e6:.3f} M"
+        if num >= 1e3:  return f"{num / 1e3:.3f} K"
+        return f"{num:.3f}"
+    
+    print(f"-> Params (参数量)  : {format_num(params)}")
+    print(f"-> MACs (乘加操作)  : {format_num(macs)}")
+    print(f"-> FLOPs (浮点运算): {format_num(flops)}")
+    print("="*50 + "\n")
+
 def main():
     parser = argparse.ArgumentParser("NCLIP Speed Benchmark", add_help=True)
 
@@ -416,6 +379,7 @@ def main():
 
     # 计时与加速
     parser.add_argument("--benchmark_speed", type=bool, default=True)
+    parser.add_argument("--benchmark_flops", type=bool, default=True)  # 新增: 默认开启 FLOPs 测算
     parser.add_argument("--warmup_iters", type=int, default=20)
     parser.add_argument("--measure_iters", type=int, default=100)
     parser.add_argument("--speed_runs", type=int, default=3)
@@ -442,40 +406,13 @@ def main():
 
     # 构建所有组件（不修改原仓库）
     model, dataset, prompt_learner_PAD, adapter, fusion, discriminator, text_bundle = build_all(args, device)
-
-    # 计算 FLOPs 和 Params
-    print("\n" + "="*60)
-    print("Model Complexity Analysis")
-    print("="*60)
     
-    # 计算各组件参数量
-    component_params = compute_component_params(model, adapter, fusion, discriminator, prompt_learner_PAD)
-    
-    print("\nParameter Count by Component:")
-    for name, count in component_params.items():
-        if name == 'Total':
-            print(f"  {name}: {count:,} ({count/1e6:.2f} M)")
-        else:
-            print(f"  {name}: {count:,} ({count/1e6:.2f} M)")
-    
-    # 计算 FLOPs
-    input_size = (1, 3, args.image_size, args.image_size)
-    flops, params = compute_complexity(model, adapter, fusion, discriminator, text_bundle, args, device, input_size)
-    
-    if flops is not None and params is not None:
-        print(f"\nOverall Complexity (input size: {args.image_size}x{args.image_size}):")
-        print(f"  FLOPs: {flops}")
-        print(f"  Params: {params}")
-    else:
-        # 使用手动估算方法
-        print("\nUsing manual FLOPs estimation...")
-        estimated_flops = estimate_flops_manual(model, adapter, fusion, discriminator, args)
-        print(f"\nEstimated Complexity (input size: {args.image_size}x{args.image_size}):")
-        print(f"  FLOPs: {estimated_flops/1e9:.2f} G")
-        print(f"  Params: {component_params['Total']/1e6:.2f} M")
-        print("\nNote: FLOPs are estimated due to custom Attention modules in CLIP.")
-    
-    print("="*60 + "\n")
+    # -----------------------------------------------------
+    # 新增逻辑：计算 FLOPs
+    # 放在网络刚刚构建完毕、测速开始之前执行最佳
+    # -----------------------------------------------------
+    if args.benchmark_flops:
+        measure_flops_and_params(model, adapter, fusion, discriminator, text_bundle, args, device)
 
     # DataLoader 子集（warmup + measure）
     from torch.utils.data import DataLoader
