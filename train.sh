@@ -3,16 +3,16 @@
 
 # 设置参数
 device="0"
-adapters=("RA")  # 选择的适配器
-multifusions=("RFM")  # 选择的多层融合模块 avgF maxF
-discriminator=("MHAM")  # 'MHAxT', 'MHAM', 'TTAxT', 'TTAM', 'ori'
+adapters=("SRBv2")  # 选择的适配器 RA SRB SRBv2
+multifusions=("NF")  # 选择的多层融合模块 avgF maxF RFM
+discriminator=("ori")  # 'MHAxT', 'MHAM', 'TTAxT', 'TTAM', 'ori'
 train_data="visa"  # 训练数据集  "visa"  "mvtec"
 test_data="mvtec"  # 测试数据集
 continue_ckpt=False
 ckpt_epoch_number=20
 batch_size=8
 epochs=20
-version="ab_texd_r2.0"
+version="ab_SRBv3 _NF_ori"
 adapter_lr=1e-4
 promptlearner_lr=1e-5
 fusion_lr=1e-5

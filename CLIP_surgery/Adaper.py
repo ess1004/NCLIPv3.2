@@ -112,10 +112,71 @@ class IdentityAdapter(nn.Module):
         # 直接返回输入，不做任何操作
         return x
 
+
+class SimpleResBlock(nn.Module):
+    def __init__(self, input_dim, *args, **kwargs):
+        super().__init__()
+        self.fc = nn.Linear(input_dim, input_dim)
+        self.norm = nn.LayerNorm(input_dim)
+        self.activation = nn.ReLU()
+
+    def forward(self, x, is_training):
+        residual = x
+        out = self.fc(x)
+        out = self.norm(out)
+        out = self.activation(out)
+        out = out + residual
+        return out
+
+
+class SimpleResBlockV2(nn.Module):
+    def __init__(self, input_dim, *args, **kwargs):
+        super().__init__()
+        self.norm1 = nn.LayerNorm(input_dim)
+        self.fc = nn.Linear(input_dim, input_dim)
+        self.norm2 = nn.LayerNorm(input_dim)
+        self.activation = nn.GELU()
+
+    def forward(self, x, is_training):
+        residual = x
+        out = self.norm1(x)
+        out = self.fc(out)
+        out = self.norm2(out)
+        out = self.activation(out)
+        out = out + residual
+        return out
+
+
+class SimpleResBlockV3(nn.Module):
+    def __init__(self, input_dim, expansion=2, *args, **kwargs):
+        super().__init__()
+        hidden_dim = input_dim * expansion
+        self.fc1 = nn.Linear(input_dim, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, input_dim)
+        self.norm = nn.LayerNorm(input_dim)
+        self.activation = nn.GELU()
+
+    def forward(self, x, is_training):
+        residual = x
+        out = self.fc1(x)
+        out = self.activation(out)
+        out = self.fc2(out)
+        out = self.norm(out)
+        out = out + residual
+        return out
+
+
 def get_adapter(adapter_name, input_dim, reduction=2, dropout=0.1):
     if adapter_name == "RA":
         return ResAdapter(input_dim, reduction, dropout)
     elif adapter_name == "NA":
         return IdentityAdapter(input_dim)
+    elif adapter_name == "SRB":
+        return SimpleResBlock(input_dim)
+    elif adapter_name == "SRBv2":
+        return SimpleResBlockV2(input_dim)
+    elif adapter_name == "SRBv3":
+        return SimpleResBlockV3(input_dim)
     else:
-        raise ValueError(f"Adapter {adapter_name} not recognized")
+        raise ValueError(f"Adapter {adapter_name} not recognized. "
+                        f"Available options: 'RA', 'NA', 'SRB', 'SRBv2', 'SRBv3'")

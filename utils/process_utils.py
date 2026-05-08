@@ -76,6 +76,10 @@ def forward_process_pipline(model, prompt_learner_PAD, adapter, fusion,
     args = kwargs['args']
     # Set evaluation or training mode
     model.eval()
+    inline_cam = None
+    need_gradcam = getattr(args, 'need_gradcam', False)
+    gradcam_save_dir = getattr(args, 'gradcam_save_dir', None)
+
     if mode == "train":
         is_training = True
         # prompt_learner.train()
@@ -91,16 +95,8 @@ def forward_process_pipline(model, prompt_learner_PAD, adapter, fusion,
         discriminator.eval()
         results = kwargs.get('results')
 
-
-        # Grad-CAM 控制参数（若 args 中没有则使用安全默认值）
-        need_gradcam = getattr(args, 'need_gradcam', False)
-        gradcam_save_dir = getattr(args, 'gradcam_save_dir', None)
-        inline_cam = None
-        # if need_gradcam and args.discriminator_name not in (None, "ori"):
-        #     inline_cam = InlineTokenGradCAM(discriminator, target_linear=discriminator.mlp[0])
-
-        inline_cam = InlineTokenGradCAM(discriminator, target_linear=discriminator.mlp[0])
-
+        if need_gradcam and args.discriminator_name not in (None, "ori"):
+            inline_cam = InlineTokenGradCAM(discriminator, target_linear=discriminator.mlp[0])
     else:
         raise ValueError("mode must be 'train' or 'evaluation'")
 
