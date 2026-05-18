@@ -13,8 +13,6 @@ def generate_class_info(dataset_name):
     if dataset_name == 'mvtec':
         obj_list = ['carpet', 'bottle', 'hazelnut', 'leather', 'cable', 'capsule', 'grid', 'pill',
                     'transistor', 'metal_nut', 'screw', 'toothbrush', 'zipper', 'tile', 'wood']
-    elif dataset_name == 'mvtec_debug':
-        obj_list = ['bottle']
     elif dataset_name == 'visa':
         obj_list = ['candle', 'capsules', 'cashew', 'chewinggum', 'fryum', 'macaroni1', 'macaroni2',
                     'pcb1', 'pcb2', 'pcb3', 'pcb4', 'pipe_fryum']

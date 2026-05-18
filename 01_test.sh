@@ -50,7 +50,6 @@ dataset_paths["colonDB"]="E:\\DeepLearning\\Datasets\\Medical\\CVC-ColonDB"
 dataset_paths["TN3K"]="E:\\DeepLearning\\Datasets\\Medical\\TN3K"
 dataset_paths["Kvasir"]="E:\\DeepLearning\\Datasets\\Medical\\Kvasir"
 dataset_paths["Endo"]="E:\\DeepLearning\\Datasets\\Medical\\EndoTect_2020_Segmentation_Test_Dataset"
-dataset_paths["mydata"]="E:\\DeepLearning\\Datasets\\new_test_data"
 
 # train on the VisA dataset
 #device='0'
@@ -60,7 +59,7 @@ dataset_paths["mydata"]="E:\\DeepLearning\\Datasets\\new_test_data"
 adapter="RA"  # 选择的adapter
 multifusion="RFM"  # 选择的multifusion
 discriminator="MHAM"
-ckpt_epoch_number=50
+ckpt_epoch_number=5
 train_data_list=("mydata")  # 训练数据集列表
 #test_data_list=("mvtec" "visa" "DTD" "btad" "ISIC" "colonDB" "Kvasir")
 test_data_list=("mydata")

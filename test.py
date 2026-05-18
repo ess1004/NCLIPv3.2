@@ -24,11 +24,6 @@ def setup_seed(seed):
 
 
 def test(args):
-    # img_size = args.image_size
-    # features_list = args.features_list
-    # dataset_dir = args.test_data_path
-    # save_path = args.save_path
-    # dataset_name = args.test_data_name
 
     logger = get_logger(args.save_path, logfile_name=args.logfile_name)
     for key, value in sorted(vars(args).items()):
@@ -47,9 +42,8 @@ def test(args):
     preprocess, target_transform = get_transform(args)
     test_data = load_dataset(root=args.test_data_path, transform=preprocess, target_transform=target_transform, dataset_name=args.test_data_name)
 
-    # prompt_learner = AnomalyCLIP_PromptLearner(model.to("cpu"), NCLIP_parameters)
-    prompt_learner_PAD = PromptLearner_PAD(n_ctx=args.pad_n_ctx,  # 表示每个正常提示的前缀的词的数量
-                                       n_pro=args.pad_n_pro,  # 每个batch正常Prompt的数量
+    prompt_learner_PAD = PromptLearner_PAD(n_ctx=args.pad_n_ctx,
+                                       n_pro=args.pad_n_pro,
                                        n_ctx_ab=args.pad_n_ctx_ab,
                                        n_pro_ab=args.pad_n_pro_ab,
                                        classname=["object"],
@@ -79,8 +73,6 @@ def test(args):
     fusion.to(device)
     model.to(device)
 
-    # model.visual.DAPM_replace(DPAM_layer=20)
-
     evaluation(model, prompt_learner_PAD, adapter, fusion, discriminator,
                test_data, device, logger, args,
                # need_obj_level_result=True,
@@ -94,8 +86,7 @@ if __name__ == '__main__':
     
     parser = argparse.ArgumentParser("NCLIPv3", add_help=True)
     # paths
-    parser.add_argument("--pretrain_clip_root", type=str, default="E:\\DeepLearning\\Pretrains\\cache\\CLIP",
-                        help="pretrain clip model path")
+    parser.add_argument("--pretrain_clip_root", type=str, help="pretrain clip model path")
     parser.add_argument("--test_data_name", type=str, default='mvtec')
     parser.add_argument("--test_data_path", type=str, default="./data/visa", help="path to test dataset")
     parser.add_argument("--save_path", type=str, default='./results/', help='path to save results')
@@ -109,9 +100,7 @@ if __name__ == '__main__':
     # model
     parser.add_argument("--image_size", type=int, default=518, help="image size")
     parser.add_argument("--adapter_name", type=str, default="NA")
-    # choose from 'ABFA', 'AGFF', 'CFNet', 'CFP', 'CSEM', 'GLCF', 'RFM', 'NF'
     parser.add_argument("--multifusion_name", type=str, default=None)
-    # choose from 'MHAxT', 'MHAM', 'TTAxT', 'TTAM', 'ori'
     parser.add_argument("--discriminator_name", type=str, default=None)
     parser.add_argument("--depth", type=int, default=9, help="image size")
     parser.add_argument("--n_ctx", type=int, default=12, help="zero shot")

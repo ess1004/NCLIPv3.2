@@ -6,13 +6,10 @@ import random
 from tqdm import tqdm
 from torch.utils.data import SubsetRandomSampler
 import numpy as np
-# from torchviz import make_dot
 import warnings
 
 from CLIP_surgery.Discriminator import load_discriminator
-# from CLIP_surgery.Prompt_Learner.prompt_ensemble import   AnomalyCLIP_PromptLearner
 from CLIP_surgery.Prompt_Learner import PromptLearner_PAD
-# from CLIP_surgery.Prompt_Learner.forward import encode_text_features
 from CLIP_surgery.Adaper import *
 from CLIP_surgery.MultiFusion import load_multifusion
 from dataset.dataset import Dataset, load_dataset
@@ -21,7 +18,6 @@ from utils.other_utils import get_transform, str2bool, DynamicSubsetSampler
 from utils.process_utils import forward_process_pipline
 from utils.tester import evaluation
 
-# 更具体地只忽略来自torch.nn.functional的警告
 warnings.filterwarnings("ignore", category=UserWarning, module="torch.nn.functional", message="Torch was not compiled with flash attention")
 
 def setup_seed(seed):
@@ -35,7 +31,6 @@ def setup_seed(seed):
 def train(args):
     # print(args)
     logger = get_logger(args.save_path, logfile_name=args.logfile_name)
-    # 避免重复写入log冗余信息
     if not args.continue_from_checkpoint:
         for key, value in sorted(vars(args).items()):
             logger.info(f'{key} = {value}')
@@ -62,25 +57,16 @@ def train(args):
         sampler = DynamicSubsetSampler(dataset_size=len(train_data), subset_ratio=0.05)
         train_dataloader = torch.utils.data.DataLoader(train_data, batch_size=args.batch_size, sampler=sampler, pin_memory=True)
     else:
-        # # 消融实验，辅助数据集样本量实验
-        # sampler = DynamicSubsetSampler(dataset_size=len(train_data), subset_ratio=0.75)
-        # train_dataloader = torch.utils.data.DataLoader(train_data, batch_size=args.batch_size, sampler=sampler, pin_memory=True)
-        
-        # 原代码
         train_dataloader = torch.utils.data.DataLoader(train_data, batch_size=args.batch_size, shuffle=True, pin_memory=True)
 
-    # 先将prompt_learner_PAD的classname沿用AnomalyCLIP的模式设为object
-    prompt_learner_PAD = PromptLearner_PAD(n_ctx=args.pad_n_ctx,  # 表示每个正常提示的前缀的词的数量
-                                       n_pro=args.pad_n_pro,  # 每个batch正常Prompt的数量
+    prompt_learner_PAD = PromptLearner_PAD(n_ctx=args.pad_n_ctx,
+                                       n_pro=args.pad_n_pro,
                                        n_ctx_ab=args.pad_n_ctx_ab,
                                        n_pro_ab=args.pad_n_pro_ab,
                                        classname=['object'],
                                        clip_model=model.to("cpu"),
                                        design_details=NCLIP_parameters)
     adapter = get_adapter(args.adapter_name, model.visual.output_dim)
-    # fusion = load_multifusion(args.multifusion_name, dim=model.visual.output_dim)
-    # ablation:backbone
-    # fusion = load_multifusion(args.multifusion_name, dim=model.visual.output_dim, num_layers=2)
     fusion = load_multifusion(args.multifusion_name, dim=model.visual.output_dim, num_layers=len(args.features_list))
     discriminator = load_discriminator(class_name=args.discriminator_name, dims=model.visual.output_dim, k=args.top_k)
 
@@ -105,11 +91,6 @@ def train(args):
     fusion.to(device)
     discriminator.to(device)
 
-    # model.visual.DAPM_replace(DPAM_layer=20)
-    ###Optimizer #######################################################################################
-    # optimizer_PAD = torch.optim.SGD(prompt_learner_PAD.parameters(), lr=args.learning_rate, momentum=args.momentum,
-    #                             weight_decay=args.weight_decay)
-    # scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer_PAD, T_max=args.epoch, eta_min=1e-5)
     optimizer_PAD = torch.optim.AdamW(prompt_learner_PAD.parameters(), lr=args.promptlearner_learning_rate,
                                       betas=(0.9, 0.999), weight_decay=args.weight_decay)
     optimizer_adapter = torch.optim.AdamW(adapter.parameters(), lr=args.adapter_learning_rate,
@@ -129,7 +110,6 @@ def train(args):
         if "optimizer_discriminator" in checkpoint:
             optimizer_discriminator.load_state_dict(checkpoint["optimizer_discriminator"])
 
-    # Scheduler ###################
     scheduler_PAD = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer_PAD, T_max=args.epoch,
                                                                eta_min=args.promptlearner_learning_rate / 10)
     scheduler_adapter = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer_adapter, T_max=args.epoch,
@@ -139,22 +119,8 @@ def train(args):
     scheduler_discriminator = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer_discriminator, T_max=args.epoch,
                                                                          eta_min=args.discriminator_learning_rate / 50)
 
-    # # losses
-    # loss_focal = FocalLoss()
-    # loss_dice = BinaryDiceLoss()
-    # loss_trip = TripletLoss(margin=0.0)
-
-    # loss_record = {
-    #     'Focal': [],
-    #     'Dice': [],
-    #     'EMA': [],
-    #     'Align': [],
-    #     'Image': [],
-    # }
     for epoch in tqdm(range(epoch_number, args.epoch)):
         args.Ep_count = epoch+1
-        # loss_list = []
-        # image_loss_list = []
         forward_process_pipline(model, prompt_learner_PAD, adapter, fusion, discriminator,
                                 device=device, mode="train", logger=logger, args=args,
                                 optimizer_PAD=optimizer_PAD, optimizer_adapter=optimizer_adapter, optimizer_fusion=optimizer_fusion,
@@ -165,19 +131,12 @@ def train(args):
 
 
         # test model
-        if args.need_validation and epoch >= 0:
-        # if args.need_validation and (epoch+1) % 5 == 0:
+        if args.need_validation and args.Ep_count == 5:
             model.eval()
-            # preprocess, target_transform = get_transform(args)
             test_data = Dataset(root=args.test_data_path, transform=preprocess, target_transform=target_transform,
                                 dataset_name=args.test_data_name)
-            # logger.info(
-            #     '=============================Testing epoch:{},test data:{}===================================='.format(
-            #         epoch + 1,
-            #         test_data.dataset_name))
             evaluation(model, prompt_learner_PAD, adapter, fusion, discriminator,
                        test_data, device, logger, args,
-                       # need_obj_level_result=False,
                        need_visualization=False,)
 
 
@@ -193,7 +152,6 @@ def train(args):
                         "optimizer_fusion": optimizer_fusion.state_dict(),
                         "optimizer_discriminator": optimizer_discriminator.state_dict(),
                         }, ckp_path)
-    # logger.info(f'All Loss:{loss_record}')
 
     # finally
     logger.info(f"best epochs:{args.best_epochs}\nbest metrics:{args.best_metrics}")
@@ -201,7 +159,7 @@ def train(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser("NCLIP_v3.2", add_help=True)
-    parser.add_argument("--pretrain_clip_root", type=str, default="E:\\DeepLearning\\Pretrains\\cache\\CLIP", help="pretrain clip model path")
+    parser.add_argument("--pretrain_clip_root", type=str, default='./pretrains', help="pretrain clip model path")
     parser.add_argument("--train_data_name", type=str, default='visa', help="train dataset name")
     parser.add_argument("--train_data_path", type=str, default="./data/visa", help="train dataset path")
     parser.add_argument("--save_path", type=str, default='./checkpoint', help='path to save results')
@@ -214,7 +172,7 @@ if __name__ == '__main__':
     parser.add_argument("--test_data_path", type=str, default="./data/mvtec", help="evaluation dataset path")
     parser.add_argument("--test_data_name", type=str, default='mvtec', help="validation dataset name")
     parser.add_argument("--sigma", type=int, default=4, help="zero shot")
-    parser.add_argument("--metrics", type=str, nargs="+", default=['image-auroc', 'image-ap', 'image-f1max', 'pixel-auroc', 'pixel-ap', 'pixel-f1max', 'pixel-pro'],
+    parser.add_argument("--metrics", type=str, nargs="+", default=['image-auroc', 'image-ap', 'image-f1max', 'pixel-auroc', 'pixel-ap', 'pixel-f1max'],
                         help="choose from:['image-auroc', 'image-ap', 'image-f1max', 'pixel-auroc', 'pixel-ap', 'pixel-f1max', 'pixel-pro']")
 
     parser.add_argument("--adapter_name", type=str, default="NA")
@@ -234,14 +192,13 @@ if __name__ == '__main__':
     parser.add_argument("--features_list", type=int, nargs="+", default=[6, 12, 18, 24], help="features used")
     parser.add_argument("--top_k", type=int, default=10, help="discriminator top k")
 
-    parser.add_argument("--epoch", type=int, default=15, help="train epochs")
+    parser.add_argument("--epoch", type=int, default=5, help="train epochs")
     parser.add_argument("--fusion_learning_rate", type=float, default=1e-4, help="learning rate for fusion model")
     parser.add_argument("--adapter_learning_rate", type=float, default=1e-5, help="learning rate for adapter")
     parser.add_argument("--promptlearner_learning_rate", type=float, default=1e-3, help="learning rate for prompt learner")
     parser.add_argument("--discriminator_learning_rate", type=float, default=1e-4, help="learning rate for discriminator")
     parser.add_argument("--batch_size", type=int, default=8, help="batch size")
     parser.add_argument("--image_size", type=int, default=518, help="image size")
-    parser.add_argument("--print_freq", type=int, default=1, help="print frequency")
     parser.add_argument("--save_freq", type=int, default=1, help="save frequency")
     parser.add_argument("--seed", type=int, default=111, help="random seed")
     parser.add_argument("--device", type=str, default='cpu')

@@ -122,9 +122,9 @@ for adapter in "${adapters[@]}"; do
   done
 done
 
-# 在所有任务完成后执行关机命令
-echo "所有训练任务已完成，将在5分钟后关机...(取消关机命令 shutdown -c)"
-shutdown -h +5
+# # 在所有任务完成后执行关机命令
+# echo "所有训练任务已完成，将在5分钟后关机...(取消关机命令 shutdown -c)"
+# shutdown -h +5
 : <<'END_COMMENT'
 
 END_COMMENT

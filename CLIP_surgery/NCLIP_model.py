@@ -497,7 +497,6 @@ class VisionTransformer_oriclip(nn.Module):
 
         x = x.permute(1, 0, 2)  # NLD -> LND
 
-        # 使用原始CLIP进行消融实验，不使用VV注意力机制
         [x, x_ori], patch_tokens = self.transformer(x, features_list, VVatten_layers=None)
 
         patch_token_list = []
@@ -644,15 +643,6 @@ class NCLIP(nn.Module):
                 heads=vision_heads,
                 output_dim=embed_dim
             )
-            # #做消融实验用，使用原始CLIP的视觉编码器而不是VV-CLIP 
-            # self.visual = VisionTransformer_oriclip(
-            #     input_resolution=image_resolution,
-            #     patch_size=vision_patch_size,
-            #     width=vision_width,
-            #     layers=vision_layers,
-            #     heads=vision_heads,
-            #     output_dim=embed_dim
-            # )
 
         self.transformer = Transformer(
             width=transformer_width,
@@ -662,8 +652,6 @@ class NCLIP(nn.Module):
             is_text_tsfm=True,
             design_details=design_details
         )
-
-        # self.adapter = ResAdapter(embed_dim)
 
         self.vocab_size = vocab_size
         self.token_embedding = nn.Embedding(vocab_size, transformer_width)

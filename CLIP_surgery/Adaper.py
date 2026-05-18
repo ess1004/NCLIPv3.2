@@ -25,21 +25,22 @@ class ResAdapter(nn.Module):
         return x
 
 class TextAdapter(nn.Module):
-    # text_embeddings [462, 640, 2]即(N_prompts, embedding_dim, N_states)
     def __init__(self, text_embeddings, label=None, beta=5.5):
+        """
+        Text adapter for aligning image features with text embeddings.
+        
+        Args:
+            text_embeddings: Text embeddings from CLIP text encoder
+            label: Optional label for the text
+            beta: Scaling factor for text adaptation (default: 5.5)
+        """
         super().__init__()
         text_embeddings = torch.cat((text_embeddings[...,0],text_embeddings[...,1]),dim=0)
         self.ad = torch.nn.Linear(text_embeddings.shape[1], text_embeddings.shape[0])
         self.text_embeddings = text_embeddings
-        #self.weights = nn.Parameter(text_embeddings)
-        #self.label = F.one_hot(label.to(torch.int64)).float()
-        self.noise_level = 1
-        self.mask_ratio = 0.25
-        self.beta = beta
-
-    #def init_parameter(self,):
-        #self.ad.weight.data = self.text_embeddings
-        #self.weights.data = self.text_embeddings
+        self.noise_level = 1  # Noise augmentation level
+        self.mask_ratio = 0.25  # Mask ratio for data augmentation
+        self.beta = beta  # Scaling factor for text adaptation
 
     def adapter(self,img):
         img = img / img.norm(dim=-1, keepdim=True)   # [2, 225, 640]
@@ -48,45 +49,6 @@ class TextAdapter(nn.Module):
         affinity = torch.tanh(affinity)
         output = F.linear(affinity, self.text_embeddings.t())
         return output
-
-    # def mask_aug(self, true_feats):
-    #     N, H, W, C = true_feats.shape
-    #
-    #     ids_noise = torch.rand(N, H*W, device=true_feats.device)
-    #     ids_shuffle = torch.argsort(ids_noise, dim=1)
-    #     ids_restore = torch.argsort(ids_shuffle, dim=1)
-    #     len_mask = int(H*W * self.mask_ratio)
-    #
-    #     noise = torch.normal(0, 0.05 * 1.1**2, true_feats.shape).to(true_feats.device)
-    #     fake_feats = [true_feats]
-    #     noise_masks = []
-    #     for i in range(int(1/self.mask_ratio)):
-    #         mask = torch.zeros([N, H*W], device=true_feats.device)
-    #         if i != int(1/self.mask_ratio):
-    #             mask[:, i*len_mask:(i+1)*len_mask] = 1
-    #         else:
-    #             mask[:, i*len_mask:] = 1
-    #         noise_mask = torch.gather(mask, dim=1, index=ids_restore)
-    #         noise_masks.append(noise_mask)
-    #         fake_feat = true_feats + noise*noise_mask.view(N,H,W,1)
-    #         fake_feats.append(fake_feat)
-    #     return torch.stack(fake_feats,dim=0).view(-1, H, W, C), torch.stack(noise_masks,dim=0).view(-1,H,W,1)
-    #
-    # def aug(self, true_feat):
-    #     N, H, W, C = true_feat.shape
-    #     feat_list = [true_feat]
-    #     for n in range(self.noise_level):
-    #         noise = torch.normal(0, 0.05 * 1.1 ** (n+1), true_feat.shape).to(true_feat.device)
-    #         fake_feat = true_feat + noise
-    #         feat_list.append(fake_feat)
-    #     return torch.stack(feat_list,dim=0).view(-1, H, W, C)
-    #     '''N, L, C = true_feat.shape
-    #     feat_list = [true_feat]
-    #     for n in range(self.noise_level):
-    #         noise = torch.normal(0, 0.05 * 1.1 ** (n+1), true_feat.shape).to(true_feat.device)
-    #         fake_feat = true_feat + noise
-    #         feat_list.append(fake_feat)
-    #     return torch.stack(feat_list,dim=0).view(-1, L, C)'''
 
     def forward(self, x, is_test=False, scale=0.1):
         if not is_test:

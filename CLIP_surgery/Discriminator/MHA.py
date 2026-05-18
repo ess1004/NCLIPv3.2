@@ -78,8 +78,6 @@ class MultiHeadAttention_MLP(nn.Module):
     def __init__(self, dims=768, k=10, num_heads=8):
         super().__init__()
         self.intermediate_dims = dims // 2
-        # 消融实验
-        # self.intermediate_dims = dims * 2
         self.k = k
         self.layer_norm = nn.LayerNorm(dims)  # 添加LayerNorm
         self.mlp = nn.Sequential(
@@ -122,12 +120,6 @@ class MultiHeadAttention_MLP(nn.Module):
         patch_anomaly_scores = torch.sigmoid(patch_anomaly_scores)  # 将范围变成[0, 1]
 
         # 计算每张图像中前k个最大patch相似度的平均值，作为图像级别异常得分
-
-        # ablation 使用前5%
-        # num_patches = patch_anomaly_scores.size(1)
-        # top_k = max(1, int(num_patches * 0.01))  # 至少选取1个patch
-        # # top_k = 1
-        # self.k = top_k
 
         top_k_scores, _ = torch.topk(patch_anomaly_scores, k=self.k, dim=-1, largest=True)
         image_anomaly_scores = top_k_scores.mean(dim=-1)  # (batch_size,)
